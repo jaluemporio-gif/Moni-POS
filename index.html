@@ -328,21 +328,21 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="font-bold text-lg text-slate-800">Cuenta y Sincronización Firebase</h2>
-            <p class="text-sm text-slate-500">Vincula tu correo y contraseña para sincronizar tus datos entre varios dispositivos en tiempo real.</p>
+            <p class="text-sm text-slate-500">Conectado automáticamente al proyecto <span class="font-mono text-slate-700">moni-pos-f1d06</span>. Solo necesitas iniciar sesión o crear tu cuenta.</p>
           </div>
           <button onclick="openAuthModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium">
             Gestionar cuenta
           </button>
         </div>
         <div class="border-t border-slate-100 pt-4 space-y-2">
-          <label class="block text-xs font-medium text-slate-600">Configuración Firebase (JSON de tu proyecto)</label>
-          <textarea id="firebase-config-input" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}' class="w-full font-mono text-xs border border-slate-300 rounded-lg p-3"></textarea>
+          <label class="block text-xs font-medium text-slate-600">Override opcional de Firebase Config (JSON — solo si quieres cambiar de proyecto)</label>
+          <textarea id="firebase-config-input" rows="4" placeholder='Opcional: pega aquí otro JSON solo si deseas sobrescribir moni-pos-f1d06' class="w-full font-mono text-xs border border-slate-300 rounded-lg p-3"></textarea>
           <div class="flex flex-wrap gap-2">
             <button onclick="saveFirebaseConfig()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-sm font-medium">
-              Guardar y conectar Firebase
+              Guardar override
             </button>
             <button onclick="clearFirebaseConfig()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-medium">
-              Quitar configuración
+              Volver al proyecto integrado
             </button>
           </div>
         </div>
@@ -468,6 +468,15 @@
     const STORAGE_KEY = 'pos_clean_state_v1';
     const FB_CONFIG_KEY = 'pos_firebase_config_v1';
 
+    const EMBEDDED_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyDwcq_OX1uHyp61isRJMyfquISUEDdA6YI",
+      authDomain: "moni-pos-f1d06.firebaseapp.com",
+      projectId: "moni-pos-f1d06",
+      storageBucket: "moni-pos-f1d06.firebasestorage.app",
+      messagingSenderId: "1028446563",
+      appId: "1:1028446563:web:3a7e340b99d8512321db56"
+    };
+
     function defaultState() {
       return {
         store: { name: 'Mi Tienda POS', subtitle: 'Punto de Venta e Inventario', whatsapp: '', logo: '' },
@@ -486,6 +495,7 @@
     let scannerTimer = null;
     let confirmCallback = null;
 
+    let fbApp = null;
     let fbAuth = null;
     let fbDb = null;
     let fbUser = null;
@@ -1026,7 +1036,7 @@
         const cfg = JSON.parse(raw);
         localStorage.setItem(FB_CONFIG_KEY, JSON.stringify(cfg));
         initFirebase(cfg);
-        alert('Configuración guardada. Ahora puedes iniciar sesión.');
+        alert('Override guardado. Ahora puedes iniciar sesión.');
       } catch {
         alert('El JSON de configuración no es válido.');
       }
@@ -1035,16 +1045,16 @@
     window.clearFirebaseConfig = () => {
       localStorage.removeItem(FB_CONFIG_KEY);
       document.getElementById('firebase-config-input').value = '';
-      if (fbUnsub) fbUnsub();
-      fbAuth = null; fbDb = null; fbUser = null;
-      setSyncStatus('local', 'Solo local');
+      initFirebase(EMBEDDED_FIREBASE_CONFIG);
+      alert('Se restauró el proyecto integrado moni-pos-f1d06.');
     };
 
     function initFirebase(cfg) {
       try {
-        const app = initializeApp(cfg);
-        fbAuth = getAuth(app);
-        fbDb = getFirestore(app);
+        if (fbUnsub) { fbUnsub(); fbUnsub = null; }
+        fbApp = fbApp || initializeApp(cfg);
+        fbAuth = getAuth(fbApp);
+        fbDb = getFirestore(fbApp);
         onAuthStateChanged(fbAuth, (user) => {
           fbUser = user;
           if (user) {
@@ -1052,7 +1062,6 @@
             document.getElementById('auth-logged-in').classList.remove('hidden');
             document.getElementById('auth-user-email').textContent = user.email;
             setSyncStatus('syncing', 'Sincronizando...');
-            if (fbUnsub) fbUnsub();
             fbUnsub = onSnapshot(doc(fbDb, 'users', user.uid, 'posData', 'state'), (snap) => {
               if (snap.exists()) {
                 state = { ...defaultState(), ...snap.data() };
@@ -1078,7 +1087,7 @@
     window.firebaseSignIn = async () => {
       const errEl = document.getElementById('auth-error');
       errEl.classList.add('hidden');
-      if (!fbAuth) { errEl.textContent = 'Primero guarda tu firebaseConfig en Respaldo.'; errEl.classList.remove('hidden'); return; }
+      if (!fbAuth) { errEl.textContent = 'No se pudo inicializar Firebase.'; errEl.classList.remove('hidden'); return; }
       try {
         await signInWithEmailAndPassword(fbAuth, document.getElementById('auth-email').value.trim(), document.getElementById('auth-password').value);
         closeModal('modal-auth');
@@ -1091,7 +1100,7 @@
     window.firebaseSignUp = async () => {
       const errEl = document.getElementById('auth-error');
       errEl.classList.add('hidden');
-      if (!fbAuth) { errEl.textContent = 'Primero guarda tu firebaseConfig en Respaldo.'; errEl.classList.remove('hidden'); return; }
+      if (!fbAuth) { errEl.textContent = 'No se pudo inicializar Firebase.'; errEl.classList.remove('hidden'); return; }
       try {
         await createUserWithEmailAndPassword(fbAuth, document.getElementById('auth-email').value.trim(), document.getElementById('auth-password').value);
         closeModal('modal-auth');
@@ -1110,12 +1119,14 @@
     document.getElementById('pos-search').addEventListener('input', renderPOS);
     document.getElementById('inv-search').addEventListener('input', renderInventario);
 
-    // Inicio
+    // Inicio con configuración integrada (y override local si existe)
     const savedCfg = localStorage.getItem(FB_CONFIG_KEY);
+    let activeCfg = EMBEDDED_FIREBASE_CONFIG;
     if (savedCfg) {
       document.getElementById('firebase-config-input').value = savedCfg;
-      try { initFirebase(JSON.parse(savedCfg)); } catch {}
+      try { activeCfg = JSON.parse(savedCfg); } catch {}
     }
+    initFirebase(activeCfg);
     renderAll();
   </script>
 </body>
