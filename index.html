@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mi Tienda POS — Sistema POS</title>
+  <meta name="theme-color" content="#059669" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Tienda POS" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" id="apple-touch-icon" href="" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -43,6 +50,10 @@
       </div>
 
       <div class="flex items-center gap-2">
+        <button id="install-pwa-btn" onclick="triggerInstallPWA()" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>Instalar app</span>
+        </button>
         <button id="sync-status-btn" onclick="openAuthModal()" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 transition">
           <span id="sync-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
           <span id="sync-label">Solo local</span>
@@ -317,6 +328,16 @@
     <!-- PESTAÑA 5: RESPALDO -->
     <section id="tab-respaldo" class="tab-panel hidden space-y-6">
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <h2 class="font-bold text-lg text-slate-800">Instalar en el Teléfono (Chrome / PWA)</h2>
+        <p id="pwa-install-hint" class="text-sm text-slate-500">
+          En Android con Chrome toca <strong>Instalar app</strong> arriba o el menú ⋮ → <strong>Instalar aplicación</strong>. En iPhone/iPad (Safari) toca Compartir → <strong>Agregar a inicio</strong>.
+        </p>
+        <button id="pwa-install-card-btn" onclick="triggerInstallPWA()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium">
+          Instalar en este dispositivo
+        </button>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-4">
         <h2 class="font-bold text-lg text-slate-800">Identidad de la Tienda</h2>
         <p class="text-sm text-slate-500">Personaliza el nombre, subtítulo, WhatsApp y logo que aparecen en la barra superior y en los tickets impresos.</p>
         <button onclick="openStoreModal()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-sm font-medium">
@@ -501,6 +522,37 @@
     let fbUser = null;
     let fbUnsub = null;
     let pendingLogoData = null;
+    let deferredInstallPrompt = null;
+
+    // PWA: Registrar Service Worker en HTTPS / GitHub Pages
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      document.getElementById('install-pwa-btn').classList.remove('hidden');
+      document.getElementById('install-pwa-btn').classList.add('flex');
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      document.getElementById('install-pwa-btn').classList.add('hidden');
+    });
+
+    window.triggerInstallPWA = async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        document.getElementById('install-pwa-btn').classList.add('hidden');
+      } else {
+        alert('Para instalar desde Chrome en Android: toca el menú ⋮ arriba a la derecha y elige "Instalar aplicación" o "Agregar a la pantalla principal". En iPhone (Safari): Compartir → "Agregar a inicio".');
+      }
+    };
 
     function loadLocalState() {
       try {
@@ -549,6 +601,8 @@
         img.src = s.logo;
         img.classList.remove('hidden');
         ini.classList.add('hidden');
+        const appleIcon = document.getElementById('apple-touch-icon');
+        if (appleIcon) appleIcon.href = s.logo;
       } else {
         img.classList.add('hidden');
         ini.textContent = (s.name || 'M').trim().charAt(0).toUpperCase();
